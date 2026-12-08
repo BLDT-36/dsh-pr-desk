@@ -1,0 +1,3 @@
+node_modules/
+# 从本机 DSH 的 app.asar 抽出来的内核校验器（生成物，跑 `npm run extract-schema` 重建）
+test/_dsn-jsonschema.mjs

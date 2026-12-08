@@ -148,15 +148,107 @@ console.log('\n── 纯函数：blockageOf 与权限话术 ──');
     check('只读 → 说「只能等维护者」', readOnly.includes('只能等维护者'), readOnly);
 
     // 权限查不到时不许瞎猜，宁可只说「等人批」。
-    const unknown = blockageOf(openPr, blocked, null);
+    // 这里把评审因素摘掉（直接给 APPROVED），只留 CI 一个变量，免得被「没人评审」抢了首位。
+    const ciOnly = { ...openPr, reviewDecision: 'APPROVED' };
+    const unknown = blockageOf(ciOnly, blocked, null);
     check('权限未知 → 不加「你能点/只能等」', !unknown.includes('你能点') && !unknown.includes('只能等'), unknown);
-    check('权限未知 → 仍然说「CI 等人批」', unknown.startsWith('CI 等人批'), unknown);
+    check('权限未知 → 仍然说「等人点批准」', unknown.includes('等人点批准'), unknown);
 
     check('多层权限各说各话', permissionLevelText({ admin: true }) === '管理员'
         && permissionLevelText({ maintain: true }) === '维护'
         && permissionLevelText({ push: true }) === '可推送'
         && permissionLevelText({ triage: true }) === '可分类'
         && permissionLevelText({}) === '只读');
+}
+
+console.log('\n── 纯函数：diagnose（卡点诊断，本插件的核心） ──');
+{
+    const { diagnose } = await import('../lib/tools.js');
+
+    /** 造一条默认「干净、等人评审」的 PR，再按需覆盖字段。 */
+    const mk = (over = {}) => ({
+        repo: 'o/r', number: 1, title: 't', state: 'OPEN', draft: false,
+        mergeState: 'CLEAN', mergeable: 'MERGEABLE', reviewDecision: 'APPROVED',
+        baseRefName: 'main', reviewRequests: [], lastReview: null,
+        ...over
+    });
+    const writePerm = { admin: false, maintain: false, push: true, pull: true, triage: false, canApprove: true };
+    const readPerm = { admin: false, maintain: false, push: false, pull: true, triage: false, canApprove: false };
+    const kinds = (d) => d.blockers.map((b) => b.kind);
+
+    // 结束态：不该再报任何阻断，也不该催人干活
+    const merged = diagnose(mk({ state: 'MERGED' }));
+    check('已合并 → done 且无阻断', merged.done === true && merged.blockers.length === 0, JSON.stringify(kinds(merged)));
+    check('已合并 → doneReason 是「已合并」', merged.doneReason === '已合并', merged.doneReason);
+    check('已关闭 → done', diagnose(mk({ state: 'CLOSED' })).done === true);
+
+    // 单条卡点：每种都要命中对的 kind 和 owner
+    const dirty = diagnose(mk({ mergeState: 'DIRTY' }));
+    check('冲突 → kind=conflict，owner=me', kinds(dirty)[0] === 'conflict' && dirty.blockers[0].owner === 'me', JSON.stringify(dirty.blockers[0]));
+    check('冲突 → verdict=me', dirty.verdict === 'me', dirty.verdict);
+    check('冲突 → 给了具体命令', /git (merge|rebase)/.test(dirty.nextAction), dirty.nextAction);
+
+    const behind = diagnose(mk({ mergeState: 'BEHIND' }));
+    check('落后 → kind=behind，owner=me', kinds(behind)[0] === 'behind' && behind.blockers[0].owner === 'me', JSON.stringify(kinds(behind)));
+
+    const failing = diagnose(mk(), { runSummary: { total: 2, failed: 1, pending: 0, actionRequired: 0, failedNames: ['CI'], blockedNames: [] }, failedRuns: [{ name: 'CI', url: 'https://x' }] });
+    check('CI 红 → kind=ci_failing，owner=me', kinds(failing)[0] === 'ci_failing' && failing.blockers[0].owner === 'me', JSON.stringify(kinds(failing)));
+    check('CI 红 → nextAction 带日志链接', failing.nextAction.includes('https://x'), failing.nextAction);
+
+    const pending = diagnose(mk(), { runSummary: { total: 2, failed: 0, pending: 1, actionRequired: 0, failedNames: [], blockedNames: [] } });
+    check('CI 还在跑 → owner=ci', kinds(pending)[0] === 'ci_pending' && pending.blockers[0].owner === 'ci', JSON.stringify(kinds(pending)));
+    check('CI 还在跑 → verdict=wait（不是该你动）', pending.verdict === 'wait', pending.verdict);
+
+    // 权限是「我能自己点」的判据 —— 同一个卡点，权限不同结论必须不同
+    const blocked2 = { total: 2, failed: 0, pending: 0, actionRequired: 2, failedNames: [], blockedNames: ['CI', 'Lint'] };
+    const canPoint = diagnose(mk(), { runSummary: blocked2, permission: writePerm });
+    check('有写权限 + action_required → owner=me', canPoint.blockers[0].owner === 'me', canPoint.blockers[0].owner);
+    check('有写权限 → 文案说「你能点」', canPoint.blockers[0].text.includes('你能点'), canPoint.blockers[0].text);
+    const cantPoint = diagnose(mk(), { runSummary: blocked2, permission: readPerm });
+    check('只读 + action_required → owner=maintainer', cantPoint.blockers[0].owner === 'maintainer', cantPoint.blockers[0].owner);
+    check('只读 → 文案说「只能等维护者」', cantPoint.blockers[0].text.includes('只能等维护者'), cantPoint.blockers[0].text);
+    const noPerm = diagnose(mk(), { runSummary: blocked2, permission: null });
+    check('权限查不到 → owner=unknown（不替用户断言）', noPerm.blockers[0].owner === 'unknown', noPerm.blockers[0].owner);
+
+    // 评审三态
+    const changes = diagnose(mk({ reviewDecision: 'CHANGES_REQUESTED', lastReview: { author: 'alice', state: 'CHANGES_REQUESTED' } }));
+    check('要求修改 → owner=me', kinds(changes)[0] === 'changes_requested' && changes.blockers[0].owner === 'me', JSON.stringify(kinds(changes)));
+    check('要求修改 → 文案带评审人', changes.blockers[0].text.includes('alice'), changes.blockers[0].text);
+
+    const needReview = diagnose(mk({ reviewDecision: 'REVIEW_REQUIRED', reviewRequests: ['bob'] }));
+    check('等评审 → owner=reviewer', kinds(needReview)[0] === 'no_review' && needReview.blockers[0].owner === 'reviewer', JSON.stringify(kinds(needReview)));
+    check('等评审 → verdict=others', needReview.verdict === 'others', needReview.verdict);
+    check('等评审 → 文案点名是谁', needReview.blockers[0].text.includes('bob'), needReview.blockers[0].text);
+
+    // 草稿：不催评审，但也不是没事
+    const draft = diagnose(mk({ draft: true, reviewDecision: 'NONE' }));
+    check('草稿 → kind=draft，不报 no_review', kinds(draft).length === 1 && kinds(draft)[0] === 'draft', JSON.stringify(kinds(draft)));
+
+    // 兜底三态：没有别的线索时，mergeState 自己就是答案
+    const protectedPr = diagnose(mk({ mergeState: 'BLOCKED' }));
+    check('BLOCKED 无其他线索 → kind=protected', kinds(protectedPr)[0] === 'protected', JSON.stringify(kinds(protectedPr)));
+    const computing = diagnose(mk({ mergeState: 'UNKNOWN' }));
+    check('UNKNOWN → kind=computing', kinds(computing)[0] === 'computing', JSON.stringify(kinds(computing)));
+    const hooks = diagnose(mk({ mergeState: 'HAS_HOOKS' }));
+    check('HAS_HOOKS → kind=hooks，owner=maintainer', kinds(hooks)[0] === 'hooks' && hooks.blockers[0].owner === 'maintainer', JSON.stringify(kinds(hooks)));
+
+    // 全干净
+    const clean = diagnose(mk());
+    check('干净 + 已批准 → 无阻断、verdict=ok', clean.blockers.length === 0 && clean.verdict === 'ok', JSON.stringify(clean));
+    check('干净 + 已批准 → 提醒等人合并', clean.nextAction.includes('合'), clean.nextAction);
+
+    // 多因叠加：这是本次改造的**全部意义** —— 旧的 blockageOf 只会说一条
+    const multi = diagnose(mk({ mergeState: 'DIRTY', reviewDecision: 'NONE' }), {
+        runSummary: { total: 3, failed: 1, pending: 0, actionRequired: 0, failedNames: ['CI'], blockedNames: [] }
+    });
+    check('冲突+CI红+没人评审 → 三条同时出现', multi.blockers.length === 3, JSON.stringify(kinds(multi)));
+    check('三条的 kind 各不相同', new Set(kinds(multi)).size === 3, JSON.stringify(kinds(multi)));
+    check('能自己动的排在最前', multi.blockers[0].owner === 'me', multi.blockers.map((b) => b.owner).join(','));
+    // 冲突 + CI 红 = 2 项自己能修；「没人评审」只能等，不计入 fixCount。
+    check('fixCount 只数自己能修的', multi.fixCount === 2, String(multi.fixCount));
+
+    // 排他：冲突已经是最硬的原因，不该再叠一条 protected
+    check('有具体原因时不再叠 protected', !kinds(dirty).includes('protected'), JSON.stringify(kinds(dirty)));
 }
 
 console.log(`\n${failures === 0 ? ok('全部通过') : bad(`${failures} 项失败`)}`);

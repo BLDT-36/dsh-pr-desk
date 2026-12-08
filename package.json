@@ -1,7 +1,7 @@
 {
   "name": "dsh-pr-desk",
-  "version": "0.3.0",
-  "description": "跨仓库 PR 追踪台：一条命令取回你所有 PR 的合并状态、CI 绿红、评审意见和卡点，不用再手敲 gh 命令。能查出 gh 看不到的「CI 卡在等人点批准」。",
+  "version": "0.4.0",
+  "description": "PR 卡点诊断器：一条 PR 为什么还没合、那个卡点是不是你自己能解决、下一步具体做什么。一次列出全部卡点（不是一个），并区分「我能修 / 等维护者 / 等评审人 / 等 CI」。能查出 gh 看不到的「CI 卡在等人点批准」。",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -19,8 +19,8 @@
     "node": ">=20"
   },
   "meta": {
-    "title": "PR 追踪台",
-    "description": "跨仓库看自己的 PR 卡在哪。能把 gh 查不到的 action_required（首次贡献者等维护者点 Approve and run）识别出来。"
+    "title": "PR 卡点诊断",
+    "description": "一条 PR 卡在哪、该谁动手、下一步做什么。全部卡点一次列出，按「我能修 / 等维护者 / 等评审 / 等 CI」分组。能把 gh 查不到的 action_required 识别出来。"
   },
   "icon": "./icon.svg",
   "dsh": {
@@ -32,8 +32,10 @@
     }
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/gh.js && node --check lib/store.js && node --check lib/tools.js",
-    "test": "node test/apply.mjs && node test/smoke.mjs"
+    "check": "node --check lib/index.js && node --check lib/gh.js && node --check lib/store.js && node --check lib/tools.js && node --check test/apply.mjs && node --check test/smoke.mjs && node --check test/schema.mjs",
+    "test:schema": "node test/schema.mjs",
+    "extract-schema": "python test/_extract.py",
+    "test": "node test/apply.mjs && node test/smoke.mjs && npm run test:schema"
   },
   "keywords": [
     "dsh",

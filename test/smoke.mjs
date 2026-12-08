@@ -75,8 +75,23 @@ const prTool = createPrTool();
 const zan = await prTool.execute({ repo: 'MustacheCase/zanadir', number: 819, refresh: true });
 console.log(zan.text.split('\n').slice(0, 24).join('\n'));
 
-check('state=OPEN', zan.state === 'OPEN');
-check('reviewDecision=REVIEW_REQUIRED', zan.reviewDecision === 'REVIEW_REQUIRED');
+// ⚠️ 不写死 state / reviewDecision：那是**别人仓库的当前状态**，维护者一合它就会变，
+// 断言它等于在断言别人什么时候点合并（2026-12-08 实测就被合掉了）。
+// 能验的是「字段在合法取值里」和「诊断与文本自洽」。
+const STATES = ['OPEN', 'MERGED', 'CLOSED'];
+const REVIEWS = ['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED', 'NONE', ''];
+const VERDICTS = ['me', 'others', 'wait', 'ok', 'done'];
+
+check('state 是合法取值', STATES.includes(zan.state), zan.state);
+check('reviewDecision 是合法取值', REVIEWS.includes(zan.reviewDecision), zan.reviewDecision);
+check('verdict 是合法取值', VERDICTS.includes(zan.verdict), zan.verdict);
+check('blockers 是数组', Array.isArray(zan.blockers), typeof zan.blockers);
+// 有阻断就必须在文本里说出来；没阻断就不许凭空说卡。
+if (zan.blockers.length > 0) {
+    check('文本里提到了第一条阻断', zan.text.includes(zan.blockers[0].text), zan.blockers[0].text);
+} else {
+    check('没阻断时文本不说「卡在哪（」', !zan.text.includes('卡在哪（'));
+}
 // ⚠️ 这条 PR 的 workflow 状态会被维护者改（2026-12-07 实测：11 个 action_required
 // 已经全被批准跑完了）。所以不能断言「一定有卡点」——那是在断言别人的仓库。
 // 断言的是**渲染一致性**：有卡点就必须点名，没卡点就不许凭空说卡。
@@ -96,8 +111,9 @@ section('pr_desk_pr / open-devops-agent#248');
 const oda = await prTool.execute({ repo: 'open-devops-agent/open-devops-agent', number: 248, refresh: true });
 console.log(oda.text.split('\n').slice(0, 16).join('\n'));
 
-check('state=OPEN', oda.state === 'OPEN');
-check('reviewDecision=CHANGES_REQUESTED', oda.reviewDecision === 'CHANGES_REQUESTED');
+check('state 是合法取值', STATES.includes(oda.state), oda.state);
+check('reviewDecision 是合法取值', REVIEWS.includes(oda.reviewDecision), oda.reviewDecision);
+check('verdict 是合法取值', VERDICTS.includes(oda.verdict), oda.verdict);
 check('CI 里 action_required = 0', (oda.ci?.actionRequired ?? -1) === 0, `实际 ${oda.ci?.actionRequired}`);
 check('CI 里有 success 计数', (oda.ci?.byConclusion?.success ?? 0) > 0);
 
@@ -168,8 +184,11 @@ try {
 if (!threw) check('不存在的 PR 抛明确错误', false, '竟然没抛');
 
 let threw2 = false;
+// ⚠️ 必须用一个**一定不在关注列表**的裸名。之前用 `zanadir`，而用户的关注列表里
+// 正好有 `MustacheCase/zanadir`，于是它能被解析、不报错，测试假红（2026-12-08 踩）。
+const ghost = `zzz-ghost-${Date.now().toString(36)}`;
 try {
-    await prTool.execute({ repo: 'zanadir', number: 819 });
+    await prTool.execute({ repo: ghost, number: 1 });
 } catch (e) {
     threw2 = true;
     check('只给仓库名且不在关注列表 → 报错提示写全 owner/repo', /owner/.test(e.message), e.message);
