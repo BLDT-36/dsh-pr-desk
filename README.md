@@ -97,17 +97,26 @@ gh api repos/MustacheCase/zanadir/actions/runs?head_sha=69cc5222...
 
 ## 装法
 
-```powershell
-# 1. 加进 profile（link: 指向源码目录，改了立即生效不用重装）
-cd C:\Users\30448\.dsh\profiles\desktop
-pnpm add "link:D:/dsh-plugins/dsh-pr-desk"
+从 npm 装（推荐）：
 
-# 2. 在 package.json 的 dsh.profile.bundles 里加一行 "dsh-pr-desk"
-
-# 3. 重启 DSH
+```bash
+dsh plugin --profile web add dsh-pr-desk
 ```
 
-依赖：`gh` CLI 且已 `gh auth login`（token 在 gh 自己的钥匙串里，插件不碰凭证）。
+然后重启 DSH。插件在启动时一次性加载，**不重启改动不生效**。
+
+本地开发时用 link 指向源码目录，改完立即生效：
+
+```powershell
+cd C:\Users\30448\.dsh\profiles\desktop
+pnpm add "link:D:/dsh-plugins/dsh-pr-desk"
+# 再在 package.json 的 dsh.profile.bundles 里加一行 "dsh-pr-desk"，然后重启
+```
+
+依赖两件东西：
+
+- **`gh` CLI 且已 `gh auth login`** —— 插件调 `gh` 拿数据，token 留在 gh 自己的钥匙串里，插件不碰凭证。
+- **一个 git 仓库目录**（可选）—— 只有「本地检出 PR 分支」这个功能需要，其它功能纯走 API。
 
 
 ## 状态文件
