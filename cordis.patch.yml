@@ -1,0 +1,4 @@
+# dsh-pr-desk bundle patch: mounts the pull-request desk plugin.
+- insert:
+    - id: pr-desk
+      name: 'dsh-pr-desk'

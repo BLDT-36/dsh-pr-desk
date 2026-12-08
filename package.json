@@ -1,0 +1,48 @@
+{
+  "name": "dsh-pr-desk",
+  "version": "0.3.0",
+  "description": "跨仓库 PR 追踪台：一条命令取回你所有 PR 的合并状态、CI 绿红、评审意见和卡点，不用再手敲 gh 命令。能查出 gh 看不到的「CI 卡在等人点批准」。",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "icon.svg"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "meta": {
+    "title": "PR 追踪台",
+    "description": "跨仓库看自己的 PR 卡在哪。能把 gh 查不到的 action_required（首次贡献者等维护者点 Approve and run）识别出来。"
+  },
+  "icon": "./icon.svg",
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.0-rc.1"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "check": "node --check lib/index.js && node --check lib/gh.js && node --check lib/store.js && node --check lib/tools.js",
+    "test": "node test/apply.mjs && node test/smoke.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "pull-request",
+    "github",
+    "dashboard",
+    "ci"
+  ],
+  "license": "MIT"
+}
